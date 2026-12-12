@@ -1,0 +1,56 @@
+name: Windows build
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and verify
+        shell: powershell
+        run: .\build.ps1 -Test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PhoenixQuestHelper-windows-x64
+          path: |
+            dist/PhoenixQuestHelper.exe
+            dist/PhoenixQuestHelper-windows-x64.zip
+            dist/PhoenixQuestHelper.exe.sha256
+            dist/README.md
+            dist/LICENSE.txt
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: PhoenixQuestHelper-windows-x64
+          path: release
+      - name: Publish tagged release
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$env:RELEASE_TAG" --json tagName *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release edit "$env:RELEASE_TAG" --title "$env:RELEASE_TAG"
+          } else {
+            gh release create "$env:RELEASE_TAG" --verify-tag --title "$env:RELEASE_TAG" --generate-notes
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'Release preparation failed' }
+          $releaseFiles = Get-ChildItem -LiteralPath release -File | Select-Object -ExpandProperty FullName
+          gh release upload "$env:RELEASE_TAG" @releaseFiles --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'Release upload failed' }
